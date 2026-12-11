@@ -1,0 +1,41 @@
+name: CD
+
+on:
+  workflow_run:
+    workflows: ["CI"]
+    types: [completed]
+    branches: [main]
+
+jobs:
+  deploy:
+    if: ${{ github.event.workflow_run.conclusion == 'success' }}
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Setup SSH
+        env:
+          SSH_KEY: ${{ secrets.SSH_PRIVATE_KEY }}
+          SSH_HOSTS: ${{ secrets.SSH_KNOWN_HOSTS }}
+        run: |
+          mkdir -p ~/.ssh
+          echo "$SSH_KEY" > ~/.ssh/id_ed25519
+          chmod 600 ~/.ssh/id_ed25519
+          echo "$SSH_HOSTS" > ~/.ssh/known_hosts
+
+      - name: Deploy to GCP
+        env:
+          HOST: ${{ secrets.SSH_HOST }}
+          USER: ${{ secrets.SSH_USER }}
+          SHA: ${{ github.event.workflow_run.head_sha }}
+        run: |
+          ssh "$USER@$HOST" "
+            set -e
+
+            sudo -n docker pull ghcr.io/sl428/devops-demo:$SHA
+
+            sudo -n docker rm -f devops-app || true
+
+            sudo -n docker run --name devops-app \
+              --env-file ~/.env.production \
+              ghcr.io/sl428/devops-demo:$SHA
+          "
